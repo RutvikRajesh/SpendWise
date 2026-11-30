@@ -1,5 +1,7 @@
 
+import pandas as pd
 import streamlit as st
+from src.transactions import load_transactions
 
 st.set_page_config(page_title="SpendWise", page_icon="💰")
 
@@ -17,7 +19,22 @@ if page == "Dashboard":
 
 elif page == "Transactions":
     st.header("Transactions")
-    st.info("You will be able to upload and categorize expenses here.")
+
+    uploaded_file = st.file_uploader(
+        "Upload your transactions CSV",
+        type="csv"
+    )
+
+    if uploaded_file is not None:
+        try:
+            transactions = load_transactions(uploaded_file)
+
+            st.success("CSV uploaded successfully!")
+            st.dataframe(transactions, hide_index=True)
+            st.write(f"Total transactions: {len(transactions)}")
+
+        except (ValueError, pd.errors.ParserError) as error:
+            st.error(f"Invalid CSV: {error}")
 
 elif page == "Budget":
     st.header("Monthly Budget")
