@@ -2,66 +2,66 @@
 import pandas as pd
 import streamlit as st
 
-from src.transactions import (
-    load_transactions,
-    add_categories,
-    CATEGORIES
-)
+from src.transactions import load_transactions, add_categories, CATEGORIES
 
 st.set_page_config(page_title="SpendWise")
 
 st.title("SpendWise")
-st.write("Track your expenses and monthly budget.")
+st.write("Keep track of your expenses and monthly budget.")
 
 page = st.sidebar.radio(
-    "Pages",
+    "Navigation",
     ["Dashboard", "Transactions", "Budget"]
 )
 
 if page == "Dashboard":
     st.header("Dashboard")
-    st.write("Your monthly spending summary will appear here.")
+    st.write("Your spending summary will appear here.")
 
 elif page == "Transactions":
     st.header("Transactions")
 
-    uploaded_file = st.file_uploader(
-        "Upload a CSV file",
-        type="csv"
-    )
+    uploaded_file = st.file_uploader("Upload a CSV file", type="csv")
 
     if uploaded_file is not None:
         try:
-            transactions = load_transactions(uploaded_file)
-            transactions = add_categories(transactions)
+            # Keep transactions in memory when the page reruns.
+            file_data = uploaded_file.getvalue()
+
+            if st.session_state.get("file_data") != file_data:
+                transactions = load_transactions(uploaded_file)
+                st.session_state.transactions = add_categories(transactions)
+                st.session_state.file_data = file_data
+
+            transactions = st.session_state.transactions
 
             st.success("File uploaded successfully.")
             st.write(f"Total transactions: {len(transactions)}")
 
-            st.dataframe(
-                transactions[["date", "description", "amount"]],
-                hide_index=True
-            )
+            if not transactions.empty:
+                st.subheader("Categorize a transaction")
 
-            st.subheader("Categorize expenses")
-            st.write("Select a category for each transaction.")
-
-            # Separate dropdowns make categorization easier to understand.
-            for index, row in transactions.iterrows():
-                category = st.selectbox(
-                    f"{row['description']} - ${row['amount']:.2f}",
-                    CATEGORIES,
-                    key=f"category_{index}"
+                selected = st.selectbox(
+                    "Select a transaction",
+                    transactions.index,
+                    format_func=lambda i: (
+                        f"{transactions.loc[i, 'description']} - "
+                        f"${transactions.loc[i, 'amount']:.2f}"
+                    )
                 )
 
-                transactions.loc[index, "category"] = category
+                category = st.selectbox("Select a category", CATEGORIES)
 
-            st.subheader("Categorized transactions")
+                if st.button("Apply Category"):
+                    transactions.loc[selected, "category"] = category
+                    st.success("Category updated.")
+
+            st.subheader("Your transactions")
             st.dataframe(transactions, hide_index=True)
 
         except (ValueError, pd.errors.ParserError) as error:
             st.error(f"Invalid CSV: {error}")
 
 elif page == "Budget":
-    st.header("Monthly Budget")
-    st.write("Budget tracking will appear here.")
+    st.header("Budget")
+    st.write("Your monthly budget will appear here.")
