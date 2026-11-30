@@ -2,10 +2,22 @@
 import pandas as pd
 import streamlit as st
 import plotly.express as px
+from datetime import date
 
 from src.transactions import load_transactions, add_categories, CATEGORIES
-from src.storage import load_saved_transactions, save_transactions, add_new_transactions
-from src.analytics import get_months, filter_by_month, total_spending, spending_by_category
+from src.storage import (
+    load_saved_transactions,
+    save_transactions,
+    add_new_transactions,
+    load_budgets,
+    save_budgets
+)
+from src.analytics import (
+    get_months,
+    filter_by_month,
+    total_spending,
+    spending_by_category
+)
 
 st.set_page_config(page_title="SpendWise")
 
@@ -59,7 +71,6 @@ if page == "Dashboard":
                 values="amount",
                 title="Spending breakdown"
             )
-
             st.plotly_chart(pie)
 
             bar = px.bar(
@@ -68,7 +79,6 @@ if page == "Dashboard":
                 y="amount",
                 title="Expenses by category"
             )
-
             st.plotly_chart(bar)
 
 elif page == "Transactions":
@@ -139,5 +149,71 @@ elif page == "Transactions":
         st.write(f"Total transactions: {len(transactions)}")
 
 elif page == "Budget":
-    st.header("Budget")
-    st.write("Your monthly budget will appear here.")
+    st.header("Monthly Budget")
+
+    try:
+        budgets = load_budgets()
+    except (OSError, ValueError) as error:
+        st.error(f"Could not load budgets: {error}")
+        st.stop()
+
+    current_month = date.today().strftime("%Y-%m")
+
+    # Allow budgets even for months without any transactions.
+    months = set(get_months(transactions))
+    months.update(budgets.keys())
+    months.add(current_month)
+
+    month = st.selectbox(
+        "Select a month",
+        sorted(months, reverse=True)
+    )
+
+    budget = st.number_input(
+        "Monthly budget ($)",
+        min_value=0.0,
+        value=float(budgets.get(month, 0)),
+        step=10.0,
+        key=f"budget_{month}"
+    )
+
+    if st.button("Save Budget"):
+        if budget <= 0:
+            st.error("Please enter a budget greater than zero.")
+        else:
+            budgets[month] = budget
+
+            try:
+                save_budgets(budgets)
+                st.success("Budget saved.")
+            except OSError as error:
+                st.error(f"Could not save budget: {error}")
+                st.stop()
+
+    monthly = filter_by_month(transactions, month)
+    spent = total_spending(monthly)
+
+    st.subheader("Budget Summary")
+    st.metric("Amount spent", f"${spent:.2f}")
+
+    if month in budgets:
+        saved_budget = budgets[month]
+        remaining = round(saved_budget - spent, 2)
+
+        st.metric("Monthly budget", f"${saved_budget:.2f}")
+        st.metric("Remaining budget", f"${remaining:.2f}")
+
+        # Limit the progress bar to 100% even when over budget.
+        st.progress(min(spent / saved_budget, 1.0))
+
+        st.write(f"{spent / saved_budget * 100:.1f}% of budget used")
+
+        if remaining < 0:
+            st.warning(f"You are ${abs(remaining):.2f} over budget.")
+        elif remaining == 0:
+            st.warning("You have reached your budget limit.")
+        else:
+            st.success("You are within your budget.")
+
+    else:
+        st.info("Set a monthly budget to track your spending.")

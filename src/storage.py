@@ -1,8 +1,11 @@
 
 from pathlib import Path
+import json
 import pandas as pd
 
 DATA_FILE = Path("data/transactions.csv")
+BUDGET_FILE = Path("data/budget.json")
+
 COLUMNS = ["date", "description", "amount", "category"]
 
 
@@ -26,7 +29,6 @@ def add_new_transactions(existing, new):
     else:
         combined = pd.concat([existing, new], ignore_index=True)
 
-    # Keep dates consistent after combining transactions.
     combined["date"] = pd.to_datetime(combined["date"])
 
     # Keep existing categories when importing duplicate expenses.
@@ -36,3 +38,19 @@ def add_new_transactions(existing, new):
     )
 
     return combined.reset_index(drop=True)
+
+
+def load_budgets():
+    if not BUDGET_FILE.exists():
+        return {}
+
+    with open(BUDGET_FILE, "r") as file:
+        return json.load(file)
+
+
+def save_budgets(budgets):
+    BUDGET_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    # Store budgets by month so previous limits are not overwritten.
+    with open(BUDGET_FILE, "w") as file:
+        json.dump(budgets, file, indent=4)
