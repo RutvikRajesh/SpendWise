@@ -1,9 +1,11 @@
 
 import pandas as pd
 import streamlit as st
+import plotly.express as px
 
 from src.transactions import load_transactions, add_categories, CATEGORIES
 from src.storage import load_saved_transactions, save_transactions, add_new_transactions
+from src.analytics import get_months, filter_by_month, total_spending, spending_by_category
 
 st.set_page_config(page_title="SpendWise")
 
@@ -23,7 +25,51 @@ page = st.sidebar.radio(
 
 if page == "Dashboard":
     st.header("Dashboard")
-    st.write("Your spending summary will appear here.")
+
+    if transactions.empty:
+        st.info("Import transactions to view your spending summary.")
+
+    else:
+        months = get_months(transactions)
+        month = st.selectbox("Select a month", months)
+
+        monthly = filter_by_month(transactions, month)
+        total = total_spending(monthly)
+        categories = spending_by_category(monthly)
+
+        st.metric("Total spending", f"${total:.2f}")
+        st.metric("Number of transactions", len(monthly))
+
+        st.subheader("Spending by category")
+
+        st.dataframe(
+            categories,
+            hide_index=True,
+            column_config={
+                "amount": st.column_config.NumberColumn(
+                    "Amount", format="$%.2f"
+                )
+            }
+        )
+
+        if total > 0:
+            pie = px.pie(
+                categories,
+                names="category",
+                values="amount",
+                title="Spending breakdown"
+            )
+
+            st.plotly_chart(pie)
+
+            bar = px.bar(
+                categories,
+                x="category",
+                y="amount",
+                title="Expenses by category"
+            )
+
+            st.plotly_chart(bar)
 
 elif page == "Transactions":
     st.header("Transactions")
@@ -76,7 +122,6 @@ elif page == "Transactions":
 
         st.subheader("Your transactions")
 
-        # Convert dates before formatting them for display.
         display = transactions.copy()
         display["date"] = pd.to_datetime(display["date"])
         display["date"] = display["date"].dt.strftime("%Y-%m-%d")
