@@ -3,11 +3,18 @@ import pandas as pd
 import streamlit as st
 
 from src.transactions import load_transactions, add_categories, CATEGORIES
+from src.storage import load_saved_transactions, save_transactions, add_new_transactions
 
 st.set_page_config(page_title="SpendWise")
 
 st.title("SpendWise")
 st.write("Keep track of your expenses and monthly budget.")
+
+try:
+    transactions = load_saved_transactions()
+except (OSError, ValueError) as error:
+    st.error(f"Could not load saved transactions: {error}")
+    st.stop()
 
 page = st.sidebar.radio(
     "Navigation",
@@ -24,43 +31,67 @@ elif page == "Transactions":
     uploaded_file = st.file_uploader("Upload a CSV file", type="csv")
 
     if uploaded_file is not None:
-        try:
-            # Keep transactions in memory when the page reruns.
-            file_data = uploaded_file.getvalue()
+        if st.button("Import Transactions"):
+            try:
+                new = load_transactions(uploaded_file)
+                new = add_categories(new)
 
-            if st.session_state.get("file_data") != file_data:
-                transactions = load_transactions(uploaded_file)
-                st.session_state.transactions = add_categories(transactions)
-                st.session_state.file_data = file_data
+                old_count = len(transactions)
 
-            transactions = st.session_state.transactions
+                combined = add_new_transactions(transactions, new)
+                save_transactions(combined)
+                transactions = combined
 
-            st.success("File uploaded successfully.")
-            st.write(f"Total transactions: {len(transactions)}")
+                added = len(transactions) - old_count
+                st.success(f"Imported {added} new transactions.")
 
-            if not transactions.empty:
-                st.subheader("Categorize a transaction")
+            except (ValueError, OSError, pd.errors.ParserError) as error:
+                st.error(f"Could not import CSV: {error}")
 
-                selected = st.selectbox(
-                    "Select a transaction",
-                    transactions.index,
-                    format_func=lambda i: (
-                        f"{transactions.loc[i, 'description']} - "
-                        f"${transactions.loc[i, 'amount']:.2f}"
-                    )
+    if transactions.empty:
+        st.info("No transactions saved yet.")
+
+    else:
+        st.subheader("Categorize a transaction")
+
+        selected = st.selectbox(
+            "Select a transaction",
+            transactions.index,
+            format_func=lambda i: (
+                f"{transactions.loc[i, 'description']} - "
+                f"${transactions.loc[i, 'amount']:.2f}"
+            )
+        )
+
+        category = st.selectbox("Select a category", CATEGORIES)
+
+        if st.button("Apply Category"):
+            transactions.loc[selected, "category"] = category
+
+            try:
+                save_transactions(transactions)
+                st.success("Category saved.")
+            except OSError as error:
+                st.error(f"Could not save category: {error}")
+
+        st.subheader("Your transactions")
+
+        # Convert dates before formatting them for display.
+        display = transactions.copy()
+        display["date"] = pd.to_datetime(display["date"])
+        display["date"] = display["date"].dt.strftime("%Y-%m-%d")
+
+        st.dataframe(
+            display,
+            hide_index=True,
+            column_config={
+                "amount": st.column_config.NumberColumn(
+                    "Amount", format="$%.2f"
                 )
+            }
+        )
 
-                category = st.selectbox("Select a category", CATEGORIES)
-
-                if st.button("Apply Category"):
-                    transactions.loc[selected, "category"] = category
-                    st.success("Category updated.")
-
-            st.subheader("Your transactions")
-            st.dataframe(transactions, hide_index=True)
-
-        except (ValueError, pd.errors.ParserError) as error:
-            st.error(f"Invalid CSV: {error}")
+        st.write(f"Total transactions: {len(transactions)}")
 
 elif page == "Budget":
     st.header("Budget")
