@@ -2,7 +2,11 @@
 import unittest
 from io import StringIO
 
-from src.transactions import load_transactions, add_categories
+from src.transactions import (
+    load_transactions,
+    add_categories,
+    suggest_category
+)
 from src.storage import add_new_transactions
 from src.analytics import (
     get_months,
@@ -15,7 +19,7 @@ from src.analytics import (
 class TestSpendWise(unittest.TestCase):
 
     def setUp(self):
-        # Use sample data instead of changing saved personal transactions.
+        # Keep test data separate from saved personal transactions.
         sample = StringIO(
             "date,description,amount\n"
             "2026-11-01,Starbucks,6.50\n"
@@ -68,6 +72,15 @@ class TestSpendWise(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_transactions(invalid)
 
+    def test_infinite_amount(self):
+        invalid = StringIO(
+            "date,description,amount\n"
+            "2026-11-01,Starbucks,inf"
+        )
+
+        with self.assertRaises(ValueError):
+            load_transactions(invalid)
+
     def test_total_spending(self):
         self.assertAlmostEqual(
             total_spending(self.transactions), 127.64
@@ -99,14 +112,34 @@ class TestSpendWise(unittest.TestCase):
         self.assertEqual(len(combined), 6)
 
     def test_category_totals(self):
-        self.transactions.loc[0, "category"] = "Food"
-        self.transactions.loc[3, "category"] = "Food"
-
         totals = spending_by_category(self.transactions)
         food = totals[totals["category"] == "Food"]
 
         self.assertAlmostEqual(
             food["amount"].iloc[0], 18.90
+        )
+
+    def test_automatic_categorization(self):
+        self.assertEqual(suggest_category("Starbucks"), "Food")
+        self.assertEqual(suggest_category("UBER"), "Transportation")
+        self.assertEqual(suggest_category("Netflix"), "Entertainment")
+        self.assertEqual(suggest_category("Amazon"), "Shopping")
+
+    def test_unknown_merchant(self):
+        self.assertEqual(
+            suggest_category("Unknown Store"), "Other"
+        )
+
+    def test_manual_category_preserved(self):
+        existing = self.transactions.copy()
+        existing.loc[0, "category"] = "Other"
+
+        combined = add_new_transactions(
+            existing, self.transactions
+        )
+
+        self.assertEqual(
+            combined.loc[0, "category"], "Other"
         )
 
 
